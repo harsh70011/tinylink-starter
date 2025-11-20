@@ -1,0 +1,210 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>TinyLink — Dashboard</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+
+<body class="bg-slate-50 text-slate-800 antialiased">
+  <header class="bg-gradient-to-r from-blue-400 to-indigo-500 shadow-lg">
+    <div class="max-w-5xl mx-auto p-4 flex items-center justify-between">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-white/20 flex items-center justify-center shadow-md">
+          <!-- simple logo -->
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" class="text-white">
+            <path d="M4 12h16" stroke="white" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M12 4v16" stroke="white" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </div>
+        <h1 class="text-2xl font-semibold text-white">TinyLink</h1>
+      </div>
+      <div class="text-sm text-white/90">Dashboard</div>
+    </div>
+  </header>
+
+  <main class="max-w-5xl mx-auto p-4 -mt-6">
+    <section class="grid md:grid-cols-2 gap-4 mb-6">
+      <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-100 transition hover:shadow-lg">
+        <h2 class="font-medium mb-3 text-slate-700">Create a short link</h2>
+        <form id="createForm" class="space-y-3">
+          <div>
+            <label class="block text-sm text-slate-600">Target URL</label>
+            <input id="url" class="w-full border rounded-lg px-3 py-2 mt-1 focus:outline-none focus:ring-2 focus:ring-indigo-200" placeholder="https://example.com/very/long/url" />
+            <p id="urlError" class="text-red-500 text-sm hidden"></p>
+          </div>
+          <div>
+            <label class="block text-sm text-slate-600">Custom code (optional)</label>
+            <input id="code" class="w-full border rounded-lg px-3 py-2 mt-1 focus:outline-none focus:ring-2 focus:ring-indigo-200" placeholder="6-8 chars, A-Za-z0-9" />
+            <p id="codeError" class="text-red-500 text-sm hidden"></p>
+          </div>
+          <div class="flex items-center gap-3">
+            <button id="createBtn" class="bg-indigo-600 text-white px-4 py-2 rounded-lg disabled:opacity-60 shadow">Create</button>
+            <span id="createSuccess" class="text-green-600 ml-3 hidden"></span>
+            <small class="text-slate-400">Pro tip: leave code blank to auto-generate</small>
+          </div>
+        </form>
+      </div>
+
+      <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-100 transition hover:shadow-lg">
+        <h2 class="font-medium mb-2 text-slate-700">Stats / Health</h2>
+        <div id="health" class="text-sm text-slate-600">Loading...</div>
+        <div class="mt-4 flex gap-2">
+          <div class="px-3 py-2 rounded-lg bg-slate-50 border text-sm">Uptime: <strong id="uptime">—</strong></div>
+          <div class="px-3 py-2 rounded-lg bg-slate-50 border text-sm">Version: <strong id="version">—</strong></div>
+        </div>
+        <div class="mt-3">
+          <a href="#/" class="text-indigo-600 hover:underline">Refresh list</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="bg-white p-4 rounded-2xl shadow-sm border border-slate-100">
+      <div class="flex items-center justify-between mb-3">
+        <h2 class="font-medium text-slate-700">Links</h2>
+        <input id="search" placeholder="Search code or URL" class="border rounded-lg px-3 py-2 w-64 focus:outline-none focus:ring-2 focus:ring-indigo-200" />
+      </div>
+      <div class="overflow-x-auto rounded-lg">
+        <table class="w-full text-sm bg-white">
+          <thead class="text-slate-500 align-bottom">
+            <tr>
+              <th class="text-left p-3">Code</th>
+              <th class="text-left p-3">Target URL</th>
+              <th class="p-3">Clicks</th>
+              <th class="p-3">Last clicked</th>
+              <th class="p-3">Actions</th>
+            </tr>
+          </thead>
+          <tbody id="linksBody">
+            <tr><td colspan="5" class="p-6 text-center text-slate-400">Loading...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+
+<script>
+const api = (path, opts) => fetch(path, opts).then(r => r.json().catch(()=> (r.text ? r.text() : null)));
+
+async function load() {
+  document.getElementById('health').innerText = 'Checking...';
+  try {
+    const h = await fetch('/healthz').then(r=>r.json());
+    document.getElementById('health').innerText = 'OK — ' + (h.version || '');
+    if (h.version) document.getElementById('version').innerText = h.version;
+    if (h.uptime) document.getElementById('uptime').innerText = h.uptime;
+  } catch (e) {
+    document.getElementById('health').innerText = 'Healthcheck failed';
+    document.getElementById('version').innerText = '-';
+    document.getElementById('uptime').innerText = '-';
+  }
+  await loadLinks();
+}
+
+async function loadLinks(q='') {
+  const tbody = document.getElementById('linksBody');
+  tbody.innerHTML = '<tr><td colspan="5" class="p-6 text-center text-slate-400">Loading...</td></tr>';
+  try {
+    const rows = await fetch('/api/links').then(r=>r.json());
+    const filter = q.toLowerCase();
+    const filtered = rows.filter(r => r.code.toLowerCase().includes(filter) || r.url.toLowerCase().includes(filter));
+    if (filtered.length===0) {
+      tbody.innerHTML = '<tr><td colspan="5" class="p-6 text-center text-slate-400">No links</td></tr>';
+      return;
+    }
+    tbody.innerHTML = filtered.map(function(r, i) {
+      var last = r.last_clicked ? new Date(r.last_clicked).toLocaleString() : '-';
+      var rowClass = i % 2 === 0 ? 'bg-white' : 'bg-slate-50';
+      return "<tr class=\"border-t " + rowClass + "\">" +
+        "<td class=\"p-3 font-medium\">" + r.code + "</td>" +
+        "<td class=\"p-3 truncate max-w-[40ch]\"><a href=\"" + r.url + "\" target=\"_blank\" class=\"text-indigo-600 hover:underline\">" + r.url + "</a></td>" +
+        "<td class=\"p-3 text-center\">" + r.clicks + "</td>" +
+        "<td class=\"p-3 text-center\">" + last + "</td>" +
+        "<td class=\"p-3 text-center\">" +
+          "<button onclick=\"copyLink('" + r.code + "')\" class=\"mr-2 text-sm px-2 py-1 rounded-md bg-slate-100 border hover:bg-slate-200\">Copy</button>" +
+          "<button onclick=\"viewStats('" + r.code + "')\" class=\"mr-2 text-sm px-2 py-1 rounded-md bg-slate-100 border hover:bg-slate-200\">View</button>" +
+          "<button onclick=\"del('" + r.code + "')\" class=\"text-sm px-2 py-1 rounded-md border border-red-200 text-red-600 hover:bg-red-50\">Delete</button>" +
+        "</td>" +
+      "</tr>";
+    }).join('');
+  } catch (e) {
+    tbody.innerHTML = '<tr><td colspan="5" class="p-6 text-center text-red-500">Failed to load links</td></tr>';
+  }
+}
+
+function copyLink(code) {
+  const url = location.origin + '/' + code;
+  navigator.clipboard.writeText(url);
+  // nicer toast-style feedback
+  const toast = document.createElement('div');
+  toast.innerText = 'Copied: ' + url;
+  toast.className = 'fixed right-6 bottom-6 bg-slate-800 text-white px-4 py-2 rounded-lg shadow-lg';
+  document.body.appendChild(toast);
+  setTimeout(()=> toast.remove(), 2200);
+}
+
+function viewStats(code) {
+  fetch('/api/links/' + code).then(r=>r.json()).then(d=>{
+    alert('Code: ' + d.code + '\nURL: ' + d.url + '\nClicks: ' + d.clicks + '\nLast: ' + (d.last_clicked||'-'));
+  }).catch(()=> alert('Failed to fetch'));
+}
+
+async function del(code) {
+  if (!confirm('Delete ' + code + '?')) return;
+  const r = await fetch('/api/links/' + code, { method: 'DELETE' });
+  if (r.status === 200) {
+    await loadLinks(document.getElementById('search').value);
+  } else {
+    alert('Failed to delete');
+  }
+}
+
+document.getElementById('search').addEventListener('input', (e)=>loadLinks(e.target.value));
+
+document.getElementById('createForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const url = document.getElementById('url').value.trim();
+  const code = document.getElementById('code').value.trim();
+  document.getElementById('urlError').classList.add('hidden');
+  document.getElementById('codeError').classList.add('hidden');
+  document.getElementById('createBtn').disabled = true;
+  try {
+    const res = await fetch('/api/links', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url, code })
+    });
+    if (res.status === 201) {
+      const data = await res.json();
+      document.getElementById('createSuccess').innerText = 'Created: ' + data.short;
+      document.getElementById('createSuccess').classList.remove('hidden');
+      document.getElementById('url').value = '';
+      document.getElementById('code').value = '';
+      await loadLinks();
+    } else {
+      const err = await res.json();
+      if (err && err.error) {
+        if (err.error.includes('Code')) {
+          document.getElementById('codeError').innerText = err.error;
+          document.getElementById('codeError').classList.remove('hidden');
+        } else {
+          document.getElementById('urlError').innerText = err.error;
+          document.getElementById('urlError').classList.remove('hidden');
+        }
+      } else {
+        alert('Error creating link');
+      }
+    }
+  } catch (e) {
+    alert('Server error');
+  } finally {
+    document.getElementById('createBtn').disabled = false;
+  }
+});
+
+load();
+</script>
+</body>
+</html>
